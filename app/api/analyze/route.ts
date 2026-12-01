@@ -1,19 +1,18 @@
-import { emit, getOrigin, isFullUrl, streamCacheAnalysis} from "@/libs/utils-server";
+import {
+  emit,
+  getOrigin,
+  isFullUrl,
+  streamCacheAnalysis,
+} from "@/libs/utils-server";
 import { AnalysisStages } from "@/libs/types";
 import { NextRequest, NextResponse } from "next/server";
-import { analyzePage} from "@/libs/analyze-page";
-import {
-  addToDB,
-  getFromDB,
-} from "@/libs/db-utils";
+import { analyzePage } from "@/libs/analyze-page";
+import { addToDB, getFromDB } from "@/libs/db-utils";
 import { checkRateLimit, rateLimitResponse } from "@/libs/rate-limits";
 
-
-
-
-export async function POST(req: NextRequest) {
+async function handleAnalysis(req: NextRequest) {
   try {
-    const { url } = await req.json();
+    const url = req.nextUrl.searchParams.get("url")?.trim();
 
     if (!url) {
       return NextResponse.json(
@@ -31,8 +30,8 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    const limited = await checkRateLimit(req)
-    if(limited) return rateLimitResponse(limited)
+    const limited = await checkRateLimit(req);
+    if (limited) return rateLimitResponse(limited);
 
     const origin = getOrigin(url);
 
@@ -41,7 +40,7 @@ export async function POST(req: NextRequest) {
     const stream = new ReadableStream({
       async start(controller) {
         try {
-          const cachedAnalysis = await getFromDB("origin",origin);
+          const cachedAnalysis = await getFromDB("origin", origin);
 
           const announce = (stage: AnalysisStages) =>
             emit(
@@ -52,8 +51,8 @@ export async function POST(req: NextRequest) {
             );
 
           if (cachedAnalysis) {
-           await streamCacheAnalysis(cachedAnalysis, controller, announce)
-           return;
+            await streamCacheAnalysis(cachedAnalysis, controller, announce);
+            return;
           }
 
           const analysis = await analyzePage(origin, announce);
@@ -100,6 +99,10 @@ export async function POST(req: NextRequest) {
       { status: 500 },
     );
   }
+}
+
+export async function POST(req: NextRequest) {
+  return handleAnalysis(req);
 }
 
 export const maxDuration = 300;

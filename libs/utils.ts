@@ -13,15 +13,12 @@ export async function analyzeUrl(
   onStage?: (stage: AnalysisStages) => void,
 ): Promise<ApiResponse<AnalysisResponse>> {
   try {
-    const response = await fetch("api/analyze", {
+    const params = new URLSearchParams({ url });
+    const response = await fetch(`/api/analyze?${params.toString()}`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ url }),
     });
-      const res = await streamResponse(response, onStage)
-      return res;
+    const res = await streamResponse(response, onStage);
+    return res;
   } catch (error) {
     console.log(error);
     throw error;

@@ -91,7 +91,7 @@ CREATE INDEX idx_analyses_last_updated_content_at ON analyses(last_updated_conte
 
 ## How it works
 
-1. User submits URL via POST request to `/api/analyze` (or clicks a suggested URL from the hero section)
+1. User submits URL via POST request to `/api/analyze?url=...` (or clicks a suggested URL from the hero section)
 2. Server normalizes the URL to its origin and discovers related pages on the site.
 3. An LLM infers and selects the top 3 most relevant pages for analysis.
 4. Server fetches content from the origin/home page and those top 3 pages via Browserless, strips unwanted elements (e.g footer, nav, etc) and parses HTML with Cheerio; content is aggregated to build the site context.
@@ -109,7 +109,7 @@ app/
     page.tsx            - analysis results page with back-to-home navigation
   api/
     analyze/
-      route.ts          - POST handler for analysis requests
+      route.ts          - POST handler for query-based analysis requests
     history/
       route.ts          - GET handler for fetching sorted/paginated history
     pastAnalyzes/
