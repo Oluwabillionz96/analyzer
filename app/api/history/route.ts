@@ -1,5 +1,6 @@
 import pool from "@/libs/db";
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl;
@@ -32,13 +33,27 @@ export async function GET(req: NextRequest) {
         `SELECT COUNT(*)::int AS total FROM analyses WHERE is_success=true`,
       ),
     ]);
-    return NextResponse.json({
-      success: true,
-      data: results.rows,
-      meta: { page: Number(page), total: totalResult.rows[0].total },
-    });
+    const data = {success:true, data: results.rows, meta:{ page: Number(page), total: totalResult.rows[0].total }}
+
+    const body = JSON.stringify(data)
+
+     const etag = `${createHash('sha256').update(body).digest('hex').slice(0, 16)}`;
+
+     const ifNoneMatch = req.headers.get("if-none-match")
+
+     const isFresh = ifNoneMatch === etag
+
+     if(isFresh){
+       return new NextResponse(null, {status: 304, headers:{
+         Etag: etag,
+         "Cache-Control": "no-cache"
+       }})
+     }
+    return NextResponse.json(data, {status: 200, headers:{
+      "Cache-Control":"no-cache",
+      Etag: etag
+    }});
   } catch (error) {
-    console.error(error);
     return NextResponse.json(
       {
         error: error instanceof Error ? error.message : String(error),
