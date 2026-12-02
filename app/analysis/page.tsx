@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { fetchHistory, getSharedAnalysis } from "@/libs/utils";
 import { toShareHost } from "@/libs/url";
 import AnalysisCard from "@/components/analysis-card";
@@ -136,6 +136,28 @@ function AnalysisView() {
     }
   }
 
+  const pathname = usePathname()
+  const router = useRouter()
+  const searchParams = useSearchParams()
+
+  function clearQueryParams(){
+    if(!searchParams.toString()) return
+
+   const params = new URLSearchParams(searchParams.toString())
+
+   params.delete("url")
+
+   const queryString = params.toString()
+
+   const newUrl = queryString? `${pathname}?${queryString}`:pathname
+
+
+   router.replace(newUrl, {scroll: false})
+
+}
+
+
+
   return (
     <section className="min-h-[91vh] place-items-center grid max-w-xl mx-auto pt-24 pb-6 px-6 space-y-6">
       <div className="space-y-8 w-full">
@@ -205,6 +227,8 @@ function AnalysisView() {
                 onClick={() => {
                   setAnalysis(null);
                   setCopied(false);
+                  clearQueryParams()
+                  setUrl("")
                 }}
                 className="border w-full px-4 rounded-lg cursor-pointer py-2 bg-gray-500 text-white hover:bg-transparent hover:text-black transition-all duration-500"
               >
