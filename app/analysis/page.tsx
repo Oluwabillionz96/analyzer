@@ -1,12 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { fetchHistory, getSharedAnalysis } from "@/libs/utils";
+import { toShareHost } from "@/libs/url";
 import AnalysisCard from "@/components/analysis-card";
 import ErrorCard from "@/components/error-card";
-import SkeletonLoader from "@/components/skeleton-loader";
 import useAppContext from "@/libs/hooks/use-app-context";
 import { AnalysisStages } from "@/libs/types";
+import SkeletonLoader from "@/components/skeleton-loader";
 
 const STAGE_MESSAGES: Record<AnalysisStages, string> = {
   fetching: "Getting site content…",
@@ -17,53 +19,121 @@ const STAGE_MESSAGES: Record<AnalysisStages, string> = {
 
 export default function Analysis() {
   return (
-    <Suspense fallback={null}>
-      <AnalysisContent />
-    </Suspense>
+    <>
+      <Suspense fallback={null}>
+        <SharedAnalysisLoader />
+      </Suspense>
+      <AnalysisView />
+    </>
   );
 }
 
-function AnalysisContent() {
+function SharedAnalysisLoader() {
+  const searchParams = useSearchParams();
+  const sharedUrl = searchParams.get("url");
+  const {
+    stateSetters: {
+      setAnalysis,
+      setError,
+      setUrl,
+      setShareUrl,
+      setIsLoadingAnalysis,
+      setStage,
+    },
+  } = useAppContext();
+  const processedRef = useRef<string | null>(null);
+
+  const loadShared = useCallback(
+    async (value: string) => {
+      const host = toShareHost(value);
+
+      if (!host) {
+        setError("Invalid URL");
+        return;
+      }
+
+      setUrl(host);
+      setShareUrl(host);
+      setError(null);
+      setAnalysis(null);
+      setStage(null);
+      setIsLoadingAnalysis(true);
+
+      try {
+        const res = await getSharedAnalysis(host, setStage);
+
+        if (!res?.success) {
+          throw new Error(res?.error ?? "Analysis not found");
+        }
+
+        setAnalysis(res.data ?? null);
+      } catch (error) {
+        setError(
+          error instanceof Error ? error.message : "Something went wrong",
+        );
+        setAnalysis(null);
+      } finally {
+        setIsLoadingAnalysis(false);
+      }
+    },
+    [
+      setAnalysis,
+      setError,
+      setIsLoadingAnalysis,
+      setShareUrl,
+      setStage,
+      setUrl,
+    ],
+  );
+
+  useEffect(() => {
+    if (!sharedUrl || processedRef.current === sharedUrl) return;
+
+    processedRef.current = sharedUrl;
+    void loadShared(sharedUrl);
+  }, [loadShared, sharedUrl]);
+
+  return null;
+}
+
+function AnalysisView() {
   const {
     state: {
       analysis,
       error,
       isLoadingFromHistory,
+      url,
+      shareUrl,
       isLoadingAnalysis: loading,
       stage,
+      selectedSort: { value: sortValue },
     },
-    stateSetters: { setAnalysis, setError },
+    stateSetters: {
+      setAnalysis,
+      setError,
+      setHistory,
+      setTotalHistory,
+      setIsLoadingHistory,
+      setUrl,
+    },
     handleSubmit,
   } = useAppContext();
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const queryUrl = searchParams.get("url") ?? "";
-  const [editedUrl, setEditedUrl] = useState<string | null>(null);
-  const url = editedUrl ?? queryUrl;
-  const autoRunRef = useRef<string | null>(null);
-  const handleSubmitRef = useRef(handleSubmit);
+  const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    handleSubmitRef.current = handleSubmit;
-  }, [handleSubmit]);
+  async function copyShareLink() {
+    const host = toShareHost(shareUrl);
 
-  useEffect(() => {
-    if (queryUrl && autoRunRef.current !== queryUrl) {
-      autoRunRef.current = queryUrl;
-      void handleSubmitRef.current(queryUrl);
+    if (!host) return;
+
+    const link = `${window.location.origin}/analysis?url=${encodeURIComponent(host)}`;
+
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setError("Could not copy the share link");
     }
-  }, [queryUrl]);
-
-  function submitAnalysis() {
-    autoRunRef.current = url;
-    setEditedUrl(url);
-
-    if ((searchParams.get("url") ?? "") !== url) {
-      const params = new URLSearchParams({ url });
-      router.replace(`/analysis?${params.toString()}`);
-    }
-
-    void handleSubmit(url);
   }
 
   return (
@@ -71,9 +141,14 @@ function AnalysisContent() {
       <div className="space-y-8 w-full">
         <form
           className="flex flex-col md:flex-row w-full justify-center gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submitAnalysis();
+          onSubmit={async (e) => {
+            await handleSubmit(e);
+            await fetchHistory(
+              setHistory,
+              setTotalHistory,
+              setIsLoadingHistory,
+              sortValue,
+            );
           }}
         >
           <input
@@ -81,7 +156,7 @@ function AnalysisContent() {
             placeholder="Enter Url"
             className="border w-full px-6 py-2 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
             value={url}
-            onChange={(e) => setEditedUrl(e.target.value)}
+            onChange={(e) => setUrl(e.target.value)}
             required
             disabled={loading || isLoadingFromHistory}
             autoFocus
@@ -109,22 +184,33 @@ function AnalysisContent() {
             <ErrorCard
               message={error}
               onDismissAction={() => {
-                autoRunRef.current = null;
                 setError(null);
-                setEditedUrl("");
-                router.replace("/analysis");
+                setUrl("");
               }}
-              onRetryAction={() => handleSubmit(url)}
+              onRetryAction={() => handleSubmit()}
             />
           )}
           <AnalysisCard data={analysis} />
           {analysis && !loading && !isLoadingFromHistory && (
-            <button
-              onClick={() => setAnalysis(null)}
-              className="border w-full px-4 rounded-lg cursor-pointer py-2 bg-gray-500 text-white hover:bg-transparent hover:text-black transition-all duration-500"
-            >
-              Clear
-            </button>
+            <div className="flex flex-col sm:flex-row gap-3">
+              {shareUrl && (
+                <button
+                  onClick={copyShareLink}
+                  className="border w-full px-4 rounded-lg cursor-pointer py-2 bg-gray-500 text-white hover:bg-transparent hover:text-black transition-all duration-500"
+                >
+                  {copied ? "Copied!" : "Share analysis"}
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setAnalysis(null);
+                  setCopied(false);
+                }}
+                className="border w-full px-4 rounded-lg cursor-pointer py-2 bg-gray-500 text-white hover:bg-transparent hover:text-black transition-all duration-500"
+              >
+                Clear
+              </button>
+            </div>
           )}
         </div>
       </div>

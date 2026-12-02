@@ -7,15 +7,41 @@ import {
   SORTVALUES,
 } from "./types";
 import streamResponse from "./stream-response";
+import { toShareHost } from "./url";
 
 export async function analyzeUrl(
   url: string,
   onStage?: (stage: AnalysisStages) => void,
 ): Promise<ApiResponse<AnalysisResponse>> {
   try {
-    const params = new URLSearchParams({ url });
-    const response = await fetch(`/api/analyze?${params.toString()}`, {
+    const response = await fetch("api/analyze", {
       method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ url }),
+    });
+      const res = await streamResponse(response, onStage)
+      return res;
+  } catch (error) {
+    console.log(error);
+    throw error;
+  }
+}
+
+export async function getSharedAnalysis(
+  url: string,
+  onStage?: (stage: AnalysisStages) => void,
+): Promise<ApiResponse<AnalysisResponse>> {
+  try {
+    const host = toShareHost(url);
+
+    if (!host) {
+      throw new Error("Invalid URL");
+    }
+
+    const response = await fetch(`/api/analyze?url=${encodeURIComponent(host)}`, {
+      method: "GET",
     });
     const res = await streamResponse(response, onStage);
     return res;

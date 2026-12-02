@@ -7,10 +7,11 @@ import { useEffect, useState } from "react";
 
 const HeroSection = () => {
   const {
-    stateSetters: { setError },
+    handleSubmit,
+    state: { url },
+    stateSetters: { setUrl, setError },
   } = useAppContext();
   const router = useRouter();
-  const [url, setUrl] = useState("");
   const [topUrls, setTopUrls] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -47,9 +48,8 @@ const HeroSection = () => {
         <form
           className="flex flex-col md:flex-row gap-4 items-center justify-center"
           onSubmit={(e) => {
-            e.preventDefault();
-            const params = new URLSearchParams({ url });
-            router.push(`/analysis?${params.toString()}`);
+            router.push("/analysis");
+            handleSubmit(e);
           }}
         >
           <div className="flex-4 relative w-full">

@@ -21,6 +21,7 @@ Analysator is a tool that acts as a website analyst. It takes in a URL, normaliz
 - Skeleton loading states for smooth user experience
 - Navigation between home and analysis pages
 - Cached results in PostgreSQL to avoid redundant API calls, re-analyzed on cache hit once older than 3 days
+- Shareable cached analyses via `/analysis?url=host` links that do not increase `searchcount`
 
 ## Tech Stack
 
@@ -91,7 +92,7 @@ CREATE INDEX idx_analyses_last_updated_content_at ON analyses(last_updated_conte
 
 ## How it works
 
-1. User submits URL via POST request to `/api/analyze?url=...` (or clicks a suggested URL from the hero section)
+1. User submits URL via POST request to `/api/analyze` (or clicks a suggested URL from the hero section)
 2. Server normalizes the URL to its origin and discovers related pages on the site.
 3. An LLM infers and selects the top 3 most relevant pages for analysis.
 4. Server fetches content from the origin/home page and those top 3 pages via Browserless, strips unwanted elements (e.g footer, nav, etc) and parses HTML with Cheerio; content is aggregated to build the site context.
@@ -99,6 +100,7 @@ CREATE INDEX idx_analyses_last_updated_content_at ON analyses(last_updated_conte
 6. Parses Groq's JSON response -> returns structured analysis to client
 7. Analysis is cached in PostgreSQL and becomes available in the searchable history sidebar
 8. On a repeat request the cached row is returned and its `searchcount` is incremented, but if `last_updated_content_at` is more than 3 days old the site is re-analyzed and the cached row is refreshed in place
+9. Shared links use a GET request to `/api/analyze?url=host`; the cached analysis is streamed without incrementing `searchcount`, and missing analyses show "Analysis not found"
 
 ## Project Structure
 
@@ -109,7 +111,7 @@ app/
     page.tsx            - analysis results page with back-to-home navigation
   api/
     analyze/
-      route.ts          - POST handler for query-based analysis requests
+      route.ts          - POST handler for analysis requests and GET handler for shared cached analyses
     history/
       route.ts          - GET handler for fetching sorted/paginated history
     pastAnalyzes/
@@ -138,6 +140,7 @@ libs/
   stream-response.ts    - streaming response helpers
   utils.ts              - client-side utility functions
   utils-server.ts       - server-side utility functions
+  url.ts                - share URL normalization helpers
   types.ts              - shared type definitions
   context/
     app-context.tsx     - global state management

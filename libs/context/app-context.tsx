@@ -15,8 +15,9 @@ import {
   CachedAnalysis,
   SORTVALUES,
 } from "../types";
-import { analyzeUrl, fetchHistory, SORT_OPTIONS } from "../utils";
+import { analyzeUrl, SORT_OPTIONS } from "../utils";
 import useIsMobile from "../hooks/use-is-mobile";
+import { toShareHost } from "../url";
 
 const Context = createContext<{
   state: {
@@ -27,6 +28,8 @@ const Context = createContext<{
     history: CachedAnalysis[];
     isLoadingFromHistory: boolean;
     totalHistory: number;
+    url: string;
+    shareUrl: string;
     isLoadingAnalysis: boolean;
     stage: AnalysisStages | null;
     selectedSort: { label: string; value: SORTVALUES };
@@ -39,13 +42,15 @@ const Context = createContext<{
     setHistory: Dispatch<SetStateAction<CachedAnalysis[]>>;
     setIsLoadingFromHistory: Dispatch<SetStateAction<boolean>>;
     setTotalHistory: Dispatch<SetStateAction<number>>;
+    setUrl: Dispatch<SetStateAction<string>>;
+    setShareUrl: Dispatch<SetStateAction<string>>;
     setIsLoadingAnalysis: Dispatch<SetStateAction<boolean>>;
     setSelectedSort: Dispatch<
       SetStateAction<{ label: string; value: SORTVALUES }>
     >;
     setStage: Dispatch<SetStateAction<AnalysisStages | null>>
   };
-  handleSubmit: (url: string, e?: SubmitEvent<HTMLFormElement>) => Promise<void>;
+  handleSubmit: (e?: SubmitEvent<HTMLFormElement>) => Promise<void>;
 } | null>(null);
 
 const AppContext = ({ children }: { children: ReactNode }) => {
@@ -57,6 +62,8 @@ const AppContext = ({ children }: { children: ReactNode }) => {
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<CachedAnalysis[]>([]);
   const [totalHistory, setTotalHistory] = useState(0);
+  const [url, setUrl] = useState("");
+  const [shareUrl, setShareUrl] = useState("");
   const [isLoadingAnalysis, setIsLoadingAnalysis] = useState(false);
   const [selectedSort, setSelectedSort] = useState<{
     label: string;
@@ -80,10 +87,7 @@ const AppContext = ({ children }: { children: ReactNode }) => {
     };
   }, [isMobile]);
 
-  async function handleSubmit(
-    url: string,
-    e?: SubmitEvent<HTMLFormElement>,
-  ) {
+  async function handleSubmit(e?: SubmitEvent<HTMLFormElement>) {
     e?.preventDefault();
     setIsLoadingAnalysis(true);
     setError(null);
@@ -92,17 +96,14 @@ const AppContext = ({ children }: { children: ReactNode }) => {
     try {
       const res = await analyzeUrl(url, setStage);
       setAnalysis(res?.data ?? null);
+      const host = toShareHost(url);
+      if (host) setShareUrl(host);
+      setUrl("");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Something went wrong");
       setAnalysis(null);
     } finally {
       setIsLoadingAnalysis(false);
-      void fetchHistory(
-        setHistory,
-        setTotalHistory,
-        setIsLoadingHistory,
-        selectedSort.value,
-      );
     }
   }
   return (
@@ -116,6 +117,8 @@ const AppContext = ({ children }: { children: ReactNode }) => {
           history,
           isLoadingFromHistory,
           totalHistory,
+          url,
+          shareUrl,
           isLoadingAnalysis,
           selectedSort,
           stage,
@@ -128,6 +131,8 @@ const AppContext = ({ children }: { children: ReactNode }) => {
           setHistory,
           setIsLoadingFromHistory,
           setTotalHistory,
+          setUrl,
+          setShareUrl,
           setIsLoadingAnalysis,
           setSelectedSort,
           setStage

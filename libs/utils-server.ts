@@ -36,8 +36,12 @@ export const emit = (
   );
 };
 
-export async function streamCacheAnalysis (cachedAnalysis: CachedAnalysis,
-  controller:ReadableStreamDefaultController, announce: (stage:AnalysisStages)=>void ){
+export async function streamCacheAnalysis (
+  cachedAnalysis: CachedAnalysis,
+  controller: ReadableStreamDefaultController,
+  announce: (stage: AnalysisStages) => void,
+  options: { countSearch?: boolean } = {},
+) {
 const encoder = new TextEncoder()
     const {
       id,
@@ -91,10 +95,12 @@ const encoder = new TextEncoder()
       announce("retrieving")
     }
     
-    try {
-      await updateSearchCountAndLastUpdated(id);
-    } catch (error) {
-      console.warn({ error });
+    if (options.countSearch !== false) {
+      try {
+        await updateSearchCountAndLastUpdated(id);
+      } catch (error) {
+        console.warn({ error });
+      }
     }
     emit(
       controller,

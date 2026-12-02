@@ -11,6 +11,7 @@ import {
 import useAppContext from "@/libs/hooks/use-app-context";
 import { ChevronDown } from "lucide-react";
 import useIsMobile from "@/libs/hooks/use-is-mobile";
+import { toShareHost } from "@/libs/url";
 
 export default function HistorySection({ isOpen }: { isOpen: boolean }) {
   const {
@@ -22,7 +23,8 @@ export default function HistorySection({ isOpen }: { isOpen: boolean }) {
       setAnalysis,
       setError,
       setTotalHistory,
-      setStage
+      setStage,
+      setShareUrl,
     },
   } = useAppContext();
   const historyBarRef = useRef<HTMLDivElement>(null);
@@ -35,7 +37,7 @@ export default function HistorySection({ isOpen }: { isOpen: boolean }) {
   } = useAppContext();
   const isMobile = useIsMobile();
 
-  async function fetchAndSaveData(id: string) {
+  async function fetchAndSaveData(id: string, origin: string) {
     try {
       setIsLoadingFromHistory(true);
       setAnalysis(null);
@@ -44,6 +46,7 @@ export default function HistorySection({ isOpen }: { isOpen: boolean }) {
         throw new Error(response?.error);
       }
       setAnalysis(response?.data ?? null);
+      setShareUrl(toShareHost(origin));
 
       setError(null);
     } catch (error) {
@@ -54,11 +57,11 @@ export default function HistorySection({ isOpen }: { isOpen: boolean }) {
     }
   }
 
-  async function handleSelection(id: string) {
+  async function handleSelection(id: string, origin: string) {
     if (isMobile) {
       setIsSidebarOpen(false);
     }
-    await fetchAndSaveData(id);
+    await fetchAndSaveData(id, origin);
     await fetchHistory(
       setHistory,
       setTotalHistory,
@@ -196,7 +199,7 @@ export default function HistorySection({ isOpen }: { isOpen: boolean }) {
                   <button
                     className="text-left w-full hover:bg-gray-50 transition-colors rounded-lg"
                     onClick={async () => {
-                      await handleSelection(item.id);
+                      await handleSelection(item.id, item.origin);
                     }}
                   >
                     <HistoryCard data={item} />
