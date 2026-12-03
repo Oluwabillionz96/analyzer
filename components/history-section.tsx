@@ -1,7 +1,7 @@
 "use client";
 
-import HistoryCard from "./history-card";
-import { useEffect, useRef, useState } from "react";
+import HistoryCard, { HistoryCardProps } from "./history-card";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchHistory,
   getAnalysisById,
@@ -12,10 +12,35 @@ import useAppContext from "@/libs/hooks/use-app-context";
 import { ChevronDown } from "lucide-react";
 import useIsMobile from "@/libs/hooks/use-is-mobile";
 import { toShareHost } from "@/libs/url";
+import { useInfiniteLoader } from "react-window-infinite-loader";
+import { List } from "react-window";
+
+const HISTORY_PAGE_SIZE = 20;
+const HISTORY_ROW_HEIGHT = 120;
+
+function HistorySkeleton() {
+  return (
+    <div className="h-full overflow-y-auto space-y-3">
+      {Array.from({ length: 6 }).map((_, index) => (
+        <div
+          key={index}
+          className="border rounded-lg shadow-sm p-4 space-y-2 animate-pulse"
+        >
+          <div className="flex justify-between">
+            <div className="h-4 bg-gray-200 rounded w-2/3" />
+            <div className="h-3 bg-gray-200 rounded w-14" />
+          </div>
+          <div className="h-3 bg-gray-200 rounded w-1/4" />
+          <div className="h-3 bg-gray-200 rounded w-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function HistorySection({ isOpen }: { isOpen: boolean }) {
   const {
-    state: { isLoadingHistory: loading, history, totalHistory},
+    state: { isLoadingHistory: loading, history, totalHistory, selectedSort },
     stateSetters: {
       setHistory,
       setIsLoadingHistory,
@@ -25,53 +50,160 @@ export default function HistorySection({ isOpen }: { isOpen: boolean }) {
       setTotalHistory,
       setStage,
       setShareUrl,
+      setSelectedSort,
+      setIsSidebarOpen,
     },
   } = useAppContext();
-  const historyBarRef = useRef<HTMLDivElement>(null);
-  const [page, setPage] = useState(1);
+
+  const rowCount = Math.max(totalHistory, history.length);
+
+  const isHistoryLoaded = useCallback(
+    (index: number) => history[index] !== undefined,
+    [history],
+  );
+
+  const rowKey = useCallback(
+    (index: number, { data }: HistoryCardProps) =>
+      data[index]?.id ?? `skeleton-${index}`,
+    [],
+  );
+
+  const requestIdRef = useRef(0);
+  const sortRef = useRef(selectedSort.value);
+  const historyLengthRef = useRef(history.length);
+  const loadingMorePromiseRef = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    historyLengthRef.current = history.length;
+  }, [history.length]);
+
+  const loadMoreHistory = useCallback(async (): Promise<void> => {
+    if (loading || history.length === 0 || history.length >= totalHistory) {
+      return;
+    }
+
+    if (loadingMorePromiseRef.current) {
+      return loadingMorePromiseRef.current;
+    }
+
+    const loadedCount = history.length;
+    const sort = selectedSort.value;
+    const nextPage = Math.floor(loadedCount / HISTORY_PAGE_SIZE) + 1;
+    const requestId = requestIdRef.current + 1;
+
+    requestIdRef.current = requestId;
+
+    const request = (async () => {
+      try {
+        const data = await loadHistory(nextPage, sort, HISTORY_PAGE_SIZE);
+
+        if (
+          requestId !== requestIdRef.current ||
+          sort !== sortRef.current ||
+          historyLengthRef.current !== loadedCount
+        ) {
+          return;
+        }
+
+        const nextItems = data.data ?? [];
+
+        setHistory((prev) => {
+          const existingIds = new Set(prev.map((item) => item.id));
+          return [
+            ...prev,
+            ...nextItems.filter((item) => !existingIds.has(item.id)),
+          ];
+        });
+        setTotalHistory(data.total);
+      } catch (error) {
+        console.warn("Failed to load more history:", error);
+      } finally {
+        if (requestId === requestIdRef.current) {
+          loadingMorePromiseRef.current = null;
+        }
+      }
+    })();
+
+    loadingMorePromiseRef.current = request;
+    return request;
+  }, [
+    history.length,
+    loading,
+    selectedSort.value,
+    setHistory,
+    setTotalHistory,
+    totalHistory,
+  ]);
+
+  const onHistoryRender = useInfiniteLoader({
+    isRowLoaded: isHistoryLoaded,
+    loadMoreRows: loadMoreHistory,
+    rowCount,
+  });
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const {
-    state: { selectedSort },
-    stateSetters: { setSelectedSort, setIsSidebarOpen },
-  } = useAppContext();
   const isMobile = useIsMobile();
 
-  async function fetchAndSaveData(id: string, origin: string) {
-    try {
-      setIsLoadingFromHistory(true);
-      setAnalysis(null);
-      const response = await getAnalysisById(id, setStage);
-      if (!response?.success) {
-        throw new Error(response?.error);
+  const fetchAndSaveData = useCallback(
+    async (id: string, origin: string) => {
+      try {
+        setIsLoadingFromHistory(true);
+        setAnalysis(null);
+        const response = await getAnalysisById(id, setStage);
+        if (!response?.success) {
+          throw new Error(response?.error);
+        }
+        setAnalysis(response?.data ?? null);
+        setShareUrl(toShareHost(origin));
+
+        setError(null);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : String(error));
+        setAnalysis(null);
+      } finally {
+        setIsLoadingFromHistory(false);
       }
-      setAnalysis(response?.data ?? null);
-      setShareUrl(toShareHost(origin));
+    },
+    [
+      setAnalysis,
+      setError,
+      setIsLoadingFromHistory,
+      setShareUrl,
+      setStage,
+    ],
+  );
 
-      setError(null);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
-      setAnalysis(null);
-    } finally {
-      setIsLoadingFromHistory(false);
-    }
-  }
+  const handleSelection = useCallback(
+    async (id: string, origin: string) => {
+      if (isMobile) {
+        setIsSidebarOpen(false);
+      }
 
-  async function handleSelection(id: string, origin: string) {
-    if (isMobile) {
-      setIsSidebarOpen(false);
-    }
-    await fetchAndSaveData(id, origin);
-    await fetchHistory(
-      setHistory,
-      setTotalHistory,
-      setIsLoadingHistory,
-      selectedSort.value,
-      page,
-    );
-  }
+      await fetchAndSaveData(id, origin);
+
+      setHistory((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? { ...item, searchcount: item.searchcount + 1 }
+            : item,
+        ),
+      );
+    },
+    [fetchAndSaveData, isMobile, setHistory, setIsSidebarOpen],
+  );
+
+  const rowProps = useMemo<HistoryCardProps>(
+    () => ({ data: history, onSelect: handleSelection }),
+    [handleSelection, history],
+  );
+
   useEffect(() => {
-    fetchHistory(
+    requestIdRef.current += 1;
+    loadingMorePromiseRef.current = null;
+    sortRef.current = selectedSort.value;
+    setHistory([]);
+    setTotalHistory(0);
+    void fetchHistory(
       setHistory,
       setTotalHistory,
       setIsLoadingHistory,
@@ -79,81 +211,22 @@ export default function HistorySection({ isOpen }: { isOpen: boolean }) {
     );
   }, [selectedSort.value, setHistory, setIsLoadingHistory, setTotalHistory]);
 
-  useEffect(() => {
-    if (!historyBarRef.current) return;
-
-    let isLoading = false;
-    let timeOut: ReturnType<typeof setTimeout> | undefined;
-
-    function handleScroll() {
-      if (isLoading) return;
-
-      const scrollTop = historyBarRef.current?.scrollTop || 0;
-      const scrollHeight = historyBarRef.current?.scrollHeight || 0;
-
-      if (
-        scrollHeight - scrollTop < 900 &&
-        totalHistory &&
-        history.length < totalHistory
-      ) {
-        isLoading = true;
-        setIsLoadingHistory(true);
-        timeOut = setTimeout(() => {
-          loadHistory(page + 1, selectedSort.value)
-            .then((data) => {
-              setHistory((prev) => [...prev, ...(data.data ?? [])]);
-              setPage(data?.page ?? page);
-            })
-            .catch((error) => {
-              console.warn("Failed to load more history:", error);
-            })
-            .finally(() => {
-              isLoading = false;
-              setIsLoadingHistory(false);
-            });
-        }, 1500);
-      }
-    }
-
-    const sidebar = historyBarRef.current;
-
-    if (sidebar) {
-      sidebar.addEventListener("scroll", handleScroll);
-    }
-
-    return () => {
-      if (sidebar) {
-        sidebar.removeEventListener("scroll", handleScroll);
-        clearTimeout(timeOut);
-      }
-    };
-  }, [
-    totalHistory,
-    history.length,
-    page,
-    setHistory,
-    setIsLoadingHistory,
-    selectedSort.value,
-  ]);
-
   return (
     <>
       {isOpen && <div className="fixed inset-0 bg-black/30 z-30 md:hidden" />}
       <div
         className={
-          "fixed right-0 top-0 h-screen overflow-y-auto p-4 pb-24 md:pb-6 transition-transform duration-300 z-40 w-80 md:w-80 bg-white md:border-l " +
+          "fixed right-0 top-0 flex h-screen flex-col overflow-hidden p-4 pb-24 md:pb-6 transition-transform duration-300 z-40 w-80 md:w-80 bg-white md:border-l " +
           (isOpen
             ? "translate-x-0 shadow-2xl md:shadow-none"
             : "translate-x-full")
         }
-        ref={historyBarRef}
       >
-        <div className="space-y-4">
+        <div className="shrink-0 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold">People also searched:</h2>
           </div>
 
-          {/* Filter Dropdown */}
           <div className="relative">
             <button
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
@@ -186,46 +259,29 @@ export default function HistorySection({ isOpen }: { isOpen: boolean }) {
               </div>
             )}
           </div>
+        </div>
 
-          {!loading && history?.length === 0 ? (
+        <div className="min-h-0 flex-1 pt-4">
+          {loading && history.length === 0 ? (
+            <HistorySkeleton />
+          ) : !loading && history.length === 0 ? (
             <div className="text-center py-12 text-gray-400">
               <p>No past analyses yet</p>
               <p className="text-sm">Your analyzed URLs will appear here</p>
             </div>
           ) : (
-            <ul className="space-y-3">
-              {history?.map((item) => (
-                <li key={item.id}>
-                  <button
-                    className="text-left w-full hover:bg-gray-50 transition-colors rounded-lg"
-                    onClick={async () => {
-                      await handleSelection(item.id, item.origin);
-                    }}
-                  >
-                    <HistoryCard data={item} />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <List
+              className="h-full"
+              defaultHeight={600}
+              style={{ height: "100%" }}
+              onRowsRendered={onHistoryRender}
+              rowComponent={HistoryCard}
+              rowCount={rowCount}
+              rowHeight={HISTORY_ROW_HEIGHT}
+              rowProps={rowProps}
+              rowKey={rowKey}
+            />
           )}
-          <>
-            {loading && (
-              <ul className="space-y-3">
-                {Array.from({ length: 10 }).map((_, i) => (
-                  <li key={i}>
-                    <div className="border rounded-lg shadow-sm p-4 space-y-2 animate-pulse">
-                      <div className="flex justify-between">
-                        <div className="h-4 bg-gray-200 rounded w-2/3" />
-                        <div className="h-3 bg-gray-200 rounded w-14" />
-                      </div>
-                      <div className="h-3 bg-gray-200 rounded w-1/4" />
-                      <div className="h-3 bg-gray-200 rounded w-full" />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
         </div>
       </div>
     </>
