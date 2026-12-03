@@ -87,7 +87,12 @@ function SharedAnalysisLoader() {
   );
 
   useEffect(() => {
-    if (!sharedUrl || processedRef.current === sharedUrl) return;
+    if (!sharedUrl) {
+      processedRef.current = null;
+      return;
+    }
+
+    if (processedRef.current === sharedUrl) return;
 
     processedRef.current = sharedUrl;
     void loadShared(sharedUrl);
@@ -115,10 +120,14 @@ function AnalysisView() {
       setTotalHistory,
       setIsLoadingHistory,
       setUrl,
+      setShareUrl,
+      setStage,
     },
     handleSubmit,
   } = useAppContext();
   const [copied, setCopied] = useState(false);
+  const pathname = usePathname();
+  const router = useRouter();
 
   async function copyShareLink() {
     const host = toShareHost(shareUrl);
@@ -136,27 +145,25 @@ function AnalysisView() {
     }
   }
 
-  const pathname = usePathname()
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  function clearSharedQuery() {
+    const params = new URLSearchParams(window.location.search);
+    params.delete("url");
 
-  function clearQueryParams(){
-    if(!searchParams.toString()) return
+    const queryString = params.toString();
+    const newUrl = queryString ? `${pathname}?${queryString}` : pathname;
 
-   const params = new URLSearchParams(searchParams.toString())
+    router.replace(newUrl, { scroll: false });
+  }
 
-   params.delete("url")
-
-   const queryString = params.toString()
-
-   const newUrl = queryString? `${pathname}?${queryString}`:pathname
-
-
-   router.replace(newUrl, {scroll: false})
-
-}
-
-
+  function clearAnalysis() {
+    setAnalysis(null);
+    setError(null);
+    setUrl("");
+    setShareUrl("");
+    setStage(null);
+    setCopied(false);
+    clearSharedQuery();
+  }
 
   return (
     <section className="min-h-[91vh] place-items-center grid max-w-xl mx-auto pt-24 pb-6 px-6 space-y-6">
@@ -208,6 +215,9 @@ function AnalysisView() {
               onDismissAction={() => {
                 setError(null);
                 setUrl("");
+                setShareUrl("");
+                setStage(null);
+                clearSharedQuery();
               }}
               onRetryAction={() => handleSubmit()}
             />
@@ -224,12 +234,7 @@ function AnalysisView() {
                 </button>
               )}
               <button
-                onClick={() => {
-                  setAnalysis(null);
-                  setCopied(false);
-                  clearQueryParams()
-                  setUrl("")
-                }}
+                onClick={clearAnalysis}
                 className="border w-full px-4 rounded-lg cursor-pointer py-2 bg-gray-500 text-white hover:bg-transparent hover:text-black transition-all duration-500"
               >
                 Clear
