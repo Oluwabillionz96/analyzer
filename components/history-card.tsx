@@ -42,21 +42,22 @@ export default function HistoryCard({
     <li style={style} {...ariaAttributes}>
       <button
         type="button"
-        onClick={() => onSelect(item.id, item.origin)}
-        className="w-full text-left border rounded-lg shadow-sm p-4 space-y-2 cursor-pointer hover:bg-gray-50 transition-colors"
-      >
-        <span className="flex items-start justify-between gap-2">
-          <span className="font-semibold truncate min-w-0 block">
-            {item.companyName}
-          </span>
-          <span className="text-xs text-gray-400 shrink-0 block">{date}</span>
-        </span>
-        <span className="block text-xs text-gray-500">
-          Searched {item.searchcount} time{item.searchcount !== 1 ? "s" : ""}
-        </span>
-        <span className="block text-xs text-gray-400 truncate">
-          {decodeURIComponent(item.origin)}
-        </span>
+        onClick={() => onSelect(item.id, item.origin)} className="w-full">
+          <article className="w-full text-left border rounded-lg shadow-sm p-4 space-y-2 cursor-pointer hover:bg-gray-50 transition-colors"
+     >
+       <span className="flex items-start justify-between gap-2">
+         <span className="font-semibold truncate min-w-0 block">
+           {item.companyName}
+         </span>
+         <span className="text-xs text-gray-400 shrink-0 block">{date}</span>
+       </span>
+       <span className="block text-xs text-gray-500">
+         Searched {item.searchcount} time{item.searchcount !== 1 ? "s" : ""}
+       </span>
+       <span className="block text-xs text-gray-400 truncate">
+         {decodeURIComponent(item.origin)}
+       </span>
+          </article>
       </button>
     </li>
   );
